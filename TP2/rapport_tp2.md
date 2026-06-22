@@ -4,7 +4,7 @@
 
 Le TP2 consiste à lancer une stack Docker Compose composée de plusieurs services. J'ai séparé l'application en quatre services : `frontend`, `api`, `database` et `adminer`.
 
-Le frontend est servi par Nginx. L'API est une application Node.js qui communique avec PostgreSQL. La base de données PostgreSQL stocke les messages. Adminer permet de visualiser et administrer la base depuis un navigateur.
+Le frontend est servi par Nginx. L'API est une application Node.js qui communique avec PostgreSQL. La base de données PostgreSQL stocke les messages. Adminer permet de visualiser la base depuis un navigateur.
 
 ## 2. Services
 
@@ -19,21 +19,23 @@ Le frontend est servi par Nginx. L'API est une application Node.js qui communiqu
 
 Un volume Docker nommé `postgres_data` est utilisé pour stocker les données PostgreSQL dans `/var/lib/postgresql/data`.
 
-Grâce à ce volume, les messages restent disponibles même si le conteneur PostgreSQL est supprimé puis recréé.
+Grâce à ce volume, les messages restent disponibles après un `docker compose down` classique.
 
 ## 4. Variables d'environnement
 
-Les variables de connexion à PostgreSQL sont déclarées dans un fichier `.env`.
+Les variables de connexion à PostgreSQL sont déclarées dans un fichier `.env` local.
 
-Variables utilisées :
+Le fichier `.env.example` sert de modèle :
 
 ```env
 DB_NAME=tp2db
 DB_USER=tp2user
-DB_PASSWORD=tp2_password_local
+DB_PASSWORD=change-moi
 ```
 
-Ces variables sont injectées dans les services `database` et `api` par Docker Compose. Cela évite d'écrire les informations directement dans le code JavaScript.
+Le vrai fichier `.env` est ignoré par Git grâce au `.gitignore`. Cela évite de mettre le mot de passe directement dans le dépôt.
+
+Dans `docker-compose.yml`, le mot de passe est seulement référencé avec `${DB_PASSWORD}`.
 
 ## 5. Réseaux
 
@@ -66,7 +68,7 @@ location /api/ {
 }
 ```
 
-Cette solution évite de dépendre d'une URL codée en dur dans le navigateur et montre l'utilisation du réseau Docker Compose.
+Cette solution utilise le réseau interne Docker Compose et évite de dépendre d'une URL codée en dur dans le navigateur.
 
 ## 8. Commandes de test
 
@@ -89,9 +91,9 @@ Connexion Adminer :
 ```text
 Système : PostgreSQL
 Serveur : database
-Utilisateur : tp2user
-Mot de passe : tp2_password_local
-Base : tp2db
+Utilisateur : valeur de DB_USER
+Mot de passe : valeur de DB_PASSWORD
+Base : valeur de DB_NAME
 ```
 
 ## 9. Conclusion
