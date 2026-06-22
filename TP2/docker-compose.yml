@@ -1,0 +1,71 @@
+services:
+  database:
+    image: postgres:16-alpine
+    container_name: tp2_database
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - backend
+
+  api:
+    build:
+      context: ./api
+    container_name: tp2_api
+    environment:
+      PORT: 3000
+      DB_HOST: database
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "3000:3000"
+    depends_on:
+      database:
+        condition: service_healthy
+    restart: on-failure
+    networks:
+      - frontend
+      - backend
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: tp2_frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+    networks:
+      - frontend
+
+  adminer:
+    image: adminer:4
+    container_name: tp2_adminer
+    environment:
+      ADMINER_DEFAULT_SERVER: database
+    ports:
+      - "8081:8080"
+    depends_on:
+      database:
+        condition: service_healthy
+    networks:
+      - frontend
+      - backend
+
+volumes:
+  postgres_data:
+
+networks:
+  frontend:
+  backend:
+    internal: true
