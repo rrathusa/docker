@@ -2,18 +2,18 @@
 
 ## Objectif
 
-Le but du TP est de corriger un Dockerfile qui fonctionne, mais qui n'est pas propre pour une utilisation en production.
+Dans ce TP, il fallait reprendre un Dockerfile qui fonctionne, mais qui n'est pas vraiment propre pour une utilisation en production.
 
-J'ai donc travaillé sur plusieurs points :
+Le but était de corriger plusieurs points :
 
 * réduire la taille de l'image ;
-* supprimer les secrets présents dans l'image ;
+* enlever les secrets présents dans le Dockerfile ;
 * éviter de lancer le conteneur en root ;
 * mieux utiliser le cache Docker ;
-* retirer les outils inutiles ;
+* supprimer les outils inutiles ;
 * ajouter un fichier `.dockerignore`.
 
-L'application Node.js fournie n'a pas été modifiée. Les changements concernent uniquement la partie Docker.
+Je n'ai pas modifié le code de l'application. Les changements concernent uniquement Docker.
 
 ---
 
@@ -21,12 +21,12 @@ L'application Node.js fournie n'a pas été modifiée. Les changements concernen
 
 |  Ligne | Problème trouvé                                                                      | Conséquence                                                                          |
 | -----: | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-|      1 | L'image `node:18` est trop lourde pour cette application.                            | L'image finale est plus grosse et contient plus de paquets inutiles.                 |
-|      6 | Une clé API est écrite directement dans le Dockerfile.                               | Le secret peut être visible avec `docker inspect` ou `docker history`.               |
-|      7 | Le mot de passe de base de données est écrit en dur.                                 | Si l'image est partagée, le mot de passe peut fuiter.                                |
-|      8 | L'adresse de la base de données est figée dans l'image.                              | L'image est moins portable entre dev, test et production.                            |
-|     11 | `COPY . .` copie tout le dossier dans l'image.                                       | Des fichiers inutiles ou sensibles peuvent être copiés.                              |
-|  11-15 | Le code est copié avant `npm install`.                                               | Le cache Docker est mal utilisé, donc `npm install` peut se relancer inutilement.    |
+|      1 | L'image `node:18` est trop lourde pour une petite application Node.js.               | L'image finale est plus grosse et contient plus de paquets que nécessaire.           |
+|      6 | Une clé API est écrite directement dans le Dockerfile.                               | Le secret peut être retrouvé avec `docker inspect` ou `docker history`.              |
+|      7 | Le mot de passe de base de données est aussi écrit en dur.                           | Si l'image est partagée, le mot de passe peut fuiter.                                |
+|      8 | L'adresse de la base de données est figée dans l'image.                              | L'image devient moins pratique à utiliser entre dev, test et production.             |
+|     11 | `COPY . .` copie tout le dossier dans l'image.                                       | Des fichiers inutiles ou sensibles peuvent se retrouver dans l'image.                |
+|  11-15 | Le code est copié avant `npm install`.                                               | Le cache Docker est mal utilisé, donc `npm install` peut être relancé inutilement.   |
 |     15 | `npm install` installe aussi les dépendances de développement.                       | L'image est plus lourde que nécessaire.                                              |
 |  19-25 | Des outils comme `curl`, `wget`, `vim`, `git`, `htop` et `net-tools` sont installés. | Ces outils ne servent pas à lancer l'application et augmentent la surface d'attaque. |
 | Global | Aucun utilisateur non-root n'est défini.                                             | Le conteneur tourne en root par défaut.                                              |
@@ -36,34 +36,47 @@ L'application Node.js fournie n'a pas été modifiée. Les changements concernen
 
 ## 2. Corrections apportées
 
-J'ai remplacé l'image de base par une image Alpine plus légère.
+J'ai corrigé le Dockerfile pour avoir une image plus propre.
 
-J'ai aussi utilisé un build en deux étapes pour garder uniquement les fichiers nécessaires dans l'image finale.
+J'ai d'abord remplacé l'image de base par une image Alpine plus légère. Ensuite, j'ai séparé les étapes pour garder uniquement ce qui est utile dans l'image finale.
 
-Les fichiers `package*.json` sont copiés avant `index.js`. Cela permet à Docker de garder l'installation npm en cache si seul le code change.
+J'ai aussi changé l'ordre des copies :
 
-J'ai installé uniquement les dépendances nécessaires en production avec :
+```dockerfile
+COPY package*.json ./
+RUN npm install --omit=dev
+
+COPY index.js ./
+```
+
+Cet ordre permet de mieux utiliser le cache Docker. Si je modifie seulement `index.js`, Docker n'a pas besoin de refaire toute l'installation npm.
+
+J'ai utilisé :
 
 ```bash
 npm install --omit=dev
 ```
 
-Les variables sensibles ont été retirées du Dockerfile. Elles ne doivent pas être stockées directement dans une image Docker.
+Cela permet de ne pas installer les dépendances de développement dans l'image finale.
 
-J'ai aussi ajouté un utilisateur `node` pour éviter de lancer le conteneur en root.
+Les secrets ont été supprimés du Dockerfile. Ils ne doivent pas être stockés directement dans une image Docker.
+
+J'ai aussi ajouté un utilisateur `node` pour éviter de lancer l'application en root.
 
 ---
 
 ## 3. Fichier `.dockerignore`
 
-J'ai ajouté un fichier `.dockerignore` pour exclure les fichiers qui ne doivent pas être envoyés dans l'image :
+J'ai ajouté un fichier `.dockerignore` pour éviter d'envoyer des fichiers inutiles dans le build Docker.
+
+Il exclut par exemple :
 
 * `node_modules`
 * `dist`
 * `.env`
 * `.git`
 * fichiers d'IDE
-* fichiers de logs
+* logs
 * fichiers `.docx`
 
 Cela permet d'avoir un contexte de build plus propre.
@@ -78,7 +91,7 @@ Cela permet d'avoir un contexte de build plus propre.
 docker build --no-cache -t tp1:corrige .
 ```
 
-### Taille de l'image
+### Vérification de la taille
 
 ```bash
 docker images tp1:corrige
@@ -90,7 +103,7 @@ Résultat obtenu :
 tp1:corrige   90.1MB
 ```
 
-L'image est bien inférieure à la limite demandée de 200MB.
+L'image est donc bien inférieure à 200MB.
 
 ### Vérification de l'utilisateur
 
@@ -112,11 +125,13 @@ Le conteneur ne tourne donc pas en root.
 docker run --rm -p 3000:3000 tp1:corrige
 ```
 
-L'application est accessible dans le navigateur :
+Puis ouverture dans le navigateur :
 
 ```text
 http://localhost:3000
 ```
+
+L'application démarre correctement sur le port 3000.
 
 ### Vérification des secrets
 
@@ -124,11 +139,11 @@ http://localhost:3000
 docker inspect tp1:corrige | grep -E "API_KEY|DB_PASSWORD|DB_HOST" || echo "OK : aucun secret trouvé"
 ```
 
-Cette commande permet de vérifier que les secrets présents dans le Dockerfile initial ne sont plus dans l'image corrigée.
+Cette commande permet de vérifier que les secrets présents au départ ne sont plus dans l'image corrigée.
 
 ---
 
-## 5. Bonus : scan Trivy
+## 5. Bonus : Trivy
 
 Pour scanner l'image corrigée avec Trivy :
 
@@ -137,17 +152,6 @@ docker run --rm \
   -v /var/run/docker.sock:/var/run/docker.sock \
   ghcr.io/aquasecurity/trivy:latest image \
   --severity CRITICAL,HIGH tp1:corrige
-```
-
-Pour comparer avec l'image de départ :
-
-```bash
-docker build -f Dockerfile.casse -t tp1:casse .
-
-docker run --rm \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  ghcr.io/aquasecurity/trivy:latest image \
-  --severity CRITICAL,HIGH tp1:casse
 ```
 
 ---
