@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TaskFlow — TP3 Docker Compose</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Arial, sans-serif;
+      background: #f3f6fb;
+      color: #1f2937;
+    }
+    main {
+      width: min(820px, calc(100% - 32px));
+      margin: 56px auto;
+      background: white;
+      border-radius: 18px;
+      padding: 32px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.10);
+    }
+    h1 {
+      margin: 0;
+      color: #2563eb;
+      font-size: 2.1rem;
+    }
+    .subtitle {
+      margin: 8px 0 24px;
+      color: #6b7280;
+    }
+    .status {
+      display: inline-block;
+      margin-bottom: 18px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      background: #eef2ff;
+      color: #3730a3;
+    }
+    .status.ok { background: #dcfce7; color: #166534; }
+    .status.err { background: #fee2e2; color: #991b1b; }
+    form {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+    input {
+      flex: 1;
+      padding: 13px 14px;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      font-size: 1rem;
+    }
+    button {
+      border: 0;
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-weight: 700;
+      cursor: pointer;
+      background: #2563eb;
+      color: white;
+    }
+    button.secondary { background: #e5e7eb; color: #374151; }
+    button.danger { background: #ef4444; }
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      color: #6b7280;
+      font-size: 0.92rem;
+    }
+    ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    li {
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      gap: 10px;
+      align-items: center;
+      padding: 14px 0;
+      border-bottom: 1px solid #edf0f5;
+    }
+    li:last-child { border-bottom: 0; }
+    .done .title {
+      text-decoration: line-through;
+      color: #9ca3af;
+    }
+    .meta {
+      color: #9ca3af;
+      font-size: 0.82rem;
+      margin-top: 4px;
+    }
+    .empty {
+      padding: 24px;
+      border: 1px dashed #cbd5e1;
+      border-radius: 12px;
+      color: #94a3b8;
+      text-align: center;
+      background: #f8fafc;
+    }
+    .error {
+      display: none;
+      margin: 0 0 18px;
+      padding: 12px 14px;
+      background: #fee2e2;
+      color: #991b1b;
+      border-radius: 10px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>✅ TaskFlow</h1>
+    <p class="subtitle">TP3 — Frontend Nginx · Backend Node.js · Cache Redis</p>
+
+    <div id="status" class="status">Connexion au backend...</div>
+    <p id="error" class="error"></p>
+
+    <form id="taskForm">
+      <input id="taskInput" type="text" maxlength="120" placeholder="Nouvelle tâche..." autocomplete="off" />
+      <button type="submit">Ajouter</button>
+    </form>
+
+    <div class="toolbar">
+      <span id="counter">0 tâche</span>
+      <button id="clearButton" class="danger" type="button">Tout supprimer</button>
+    </div>
+
+    <ul id="tasks"></ul>
+  </main>
+
+  <script>
+    const API_URL = "/api";
+
+    const statusEl = document.getElementById("status");
+    const errorEl = document.getElementById("error");
+    const form = document.getElementById("taskForm");
+    const input = document.getElementById("taskInput");
+    const list = document.getElementById("tasks");
+    const counter = document.getElementById("counter");
+    const clearButton = document.getElementById("clearButton");
+
+    function showError(message) {
+      errorEl.textContent = message;
+      errorEl.style.display = "block";
+    }
+
+    function hideError() {
+      errorEl.style.display = "none";
+    }
+
+    function formatDate(value) {
+      return new Date(value).toLocaleString("fr-FR");
+    }
+
+    async function request(path, options = {}) {
+      const response = await fetch(`${API_URL}${path}`, options);
+      if (!response.ok) {
+        let message = `Erreur HTTP ${response.status}`;
+        try {
+          const body = await response.json();
+          if (body.error) message = body.error;
+        } catch (_) {}
+        throw new Error(message);
+      }
+      if (response.status === 204) return null;
+      return response.json();
+    }
+
+    async function checkBackend() {
+      try {
+        await request("/health");
+        statusEl.textContent = "Backend connecté ✓";
+        statusEl.className = "status ok";
+      } catch (err) {
+        statusEl.textContent = "Backend non joignable ✗";
+        statusEl.className = "status err";
+        showError("Impossible de joindre le backend via Nginx. Vérifie docker compose.");
+      }
+    }
+
+    async function loadTasks() {
+      try {
+        const tasks = await request("/tasks");
+        hideError();
+        counter.textContent = `${tasks.length} tâche${tasks.length > 1 ? "s" : ""}`;
+
+        if (tasks.length === 0) {
+          list.innerHTML = `<li class="empty">Aucune tâche pour le moment.</li>`;
+          return;
+        }
+
+        list.innerHTML = tasks.map((task) => `
+          <li class="${task.done ? "done" : ""}">
+            <div>
+              <div class="title">${task.title}</div>
+              <div class="meta">Créée le ${formatDate(task.createdAt)}</div>
+            </div>
+            <button class="secondary" onclick="toggleTask('${task.id}')">
+              ${task.done ? "Réouvrir" : "Terminer"}
+            </button>
+            <button class="danger" onclick="deleteTask('${task.id}')">Supprimer</button>
+          </li>
+        `).join("");
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    async function addTask(title) {
+      await request("/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+    }
+
+    async function toggleTask(id) {
+      try {
+        await request(`/tasks/${id}/toggle`, { method: "PATCH" });
+        await loadTasks();
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    async function deleteTask(id) {
+      try {
+        await request(`/tasks/${id}`, { method: "DELETE" });
+        await loadTasks();
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const title = input.value.trim();
+      if (!title) return;
+
+      try {
+        await addTask(title);
+        input.value = "";
+        await loadTasks();
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+
+    clearButton.addEventListener("click", async () => {
+      if (!confirm("Supprimer toutes les tâches ?")) return;
+      try {
+        await request("/tasks", { method: "DELETE" });
+        await loadTasks();
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+
+    checkBackend().then(loadTasks);
+  </script>
+</body>
+</html>
